@@ -1,0 +1,351 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Sentiment Analyzer</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+    <div class="main-container">
+        <div class="header">
+            <h1>🎭 AI Sentiment Analyzer</h1>
+            <p>Discover the emotional tone of any text using advanced AI</p>
+            
+            <div class="stats">
+                <div class="stat-item">
+                    <div class="stat-number" id="totalAnalyses">0</div>
+                    <div class="stat-label">Analyses Today</div>
+                </div>
+                <div class="stat-item">
+                    <div class="stat-number">DistilBERT</div>
+                    <div class="stat-label">AI Model</div>
+                </div>
+                <div class="stat-item">
+                    <div class="stat-number" id="avgConfidence">0%</div>
+                    <div class="stat-label">Avg Confidence</div>
+                </div>
+            </div>
+        </div>
+
+        <div class="form-section">
+            <form id="sentimentForm">
+                <div class="form-group">
+                    <label for="text">✍️ Enter your text to analyze:</label>
+                    <div class="textarea-container">
+                        <textarea 
+                            id="text" 
+                            name="text" 
+                            rows="5" 
+                            placeholder="Type or paste your text here... 
+                            
+Examples:
+• 'I absolutely love this new restaurant!'
+• 'This movie was disappointing.'
+• 'The weather today is quite pleasant.'
+• 'I'm feeling confused about this decision.'"
+                            required
+                        ></textarea>
+                        <div class="char-counter">
+                            <span id="charCount">0</span> characters
+                        </div>
+                    </div>
+                    <div class="word-count">
+                        <span id="wordCount">0</span> words
+                    </div>
+                </div>
+                
+                <div class="input-actions">
+                    <button type="submit" id="submitBtn" class="analyze-btn">
+                        🔍 Analyze Sentiment
+                    </button>
+                    <button type="button" id="clearBtn" class="clear-btn">
+                        🗑️ Clear
+                    </button>
+                </div>
+            </form>
+        </div>
+        
+        <div id="result"></div>
+        
+        <div class="examples-section">
+            <h3>💡 Try These Examples</h3>
+            <div class="examples-grid">
+                <div class="example-item" onclick="setExample('I absolutely love this new restaurant! The food is amazing and the service is outstanding.')">
+                    <span class="example-emoji">😍</span>
+                    <span class="example-text">"I absolutely love this new restaurant! The food is amazing and the service is outstanding."</span>
+                </div>
+                
+                <div class="example-item" onclick="setExample('This movie was boring and poorly made. I want my money back.')">
+                    <span class="example-emoji">😞</span>
+                    <span class="example-text">"This movie was boring and poorly made. I want my money back."</span>
+                </div>
+                
+                <div class="example-item" onclick="setExample('The weather today is quite pleasant for a walk in the park.')">
+                    <span class="example-emoji">🌤️</span>
+                    <span class="example-text">"The weather today is quite pleasant for a walk in the park."</span>
+                </div>
+                
+                <div class="example-item" onclick="setExample('I am really frustrated with this slow internet connection.')">
+                    <span class="example-emoji">😤</span>
+                    <span class="example-text">"I am really frustrated with this slow internet connection."</span>
+                </div>
+                
+                <div class="example-item" onclick="setExample('This product exceeded my expectations! Highly recommended to everyone.')">
+                    <span class="example-emoji">⭐</span>
+                    <span class="example-text">"This product exceeded my expectations! Highly recommended to everyone."</span>
+                </div>
+                
+                <div class="example-item" onclick="setExample('The customer service was terrible and unhelpful. Very disappointed.')">
+                    <span class="example-emoji">👎</span>
+                    <span class="example-text">"The customer service was terrible and unhelpful. Very disappointed."</span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Global variables
+        let analysisCount = 0;
+        let confidenceSum = 0;
+        let analysisHistory = [];
+
+        // DOM elements
+        const textArea = document.getElementById('text');
+        const charCount = document.getElementById('charCount');
+        const wordCount = document.getElementById('wordCount');
+        const submitBtn = document.getElementById('submitBtn');
+        const clearBtn = document.getElementById('clearBtn');
+        const resultDiv = document.getElementById('result');
+        const totalAnalysesEl = document.getElementById('totalAnalyses');
+        const avgConfidenceEl = document.getElementById('avgConfidence');
+
+        // Initialize event listeners
+        document.addEventListener('DOMContentLoaded', function() {
+            updateCounters();
+            loadStats();
+        });
+
+        // Text area event listeners
+        textArea.addEventListener('input', updateCounters);
+        textArea.addEventListener('paste', () => setTimeout(updateCounters, 10));
+
+        // Form submission
+        document.getElementById('sentimentForm').addEventListener('submit', analyzeSentiment);
+
+        // Clear button
+        clearBtn.addEventListener('click', clearText);
+
+        // Update character and word counters
+        function updateCounters() {
+            const text = textArea.value;
+            const chars = text.length;
+            const words = text.trim() === '' ? 0 : text.trim().split(/\s+/).length;
+            
+            charCount.textContent = chars;
+            wordCount.textContent = words;
+            
+            // Update character counter color based on length
+            if (chars > 500) {
+                charCount.style.color = '#e53e3e';
+            } else if (chars > 300) {
+                charCount.style.color = '#ed8936';
+            } else {
+                charCount.style.color = '#718096';
+            }
+        }
+
+        // Set example text
+        function setExample(text) {
+            textArea.value = text;
+            updateCounters();
+            textArea.focus();
+            
+            // Add a subtle animation
+            textArea.style.transform = 'scale(0.98)';
+            setTimeout(() => {
+                textArea.style.transform = 'scale(1)';
+            }, 150);
+        }
+
+        // Clear text area
+        function clearText() {
+            textArea.value = '';
+            updateCounters();
+            resultDiv.innerHTML = '';
+            textArea.focus();
+        }
+
+        // Main sentiment analysis function
+        async function analyzeSentiment(e) {
+            e.preventDefault();
+            
+            const text = textArea.value.trim();
+            if (!text) {
+                showResult('error', 'Please enter some text to analyze!');
+                return;
+            }
+            
+            // Show loading state
+            setLoadingState(true);
+            
+            try {
+                const response = await fetch('/analyze', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({ text: text })
+                });
+                
+                const data = await response.json();
+                
+                if (data.error) {
+                    showResult('error', `Error: ${data.error}`);
+                } else {
+                    showResult(data.sentiment.toLowerCase(), data.sentiment, data.confidence, text);
+                    updateStats(data.confidence);
+                    saveToHistory(text, data.sentiment, data.confidence);
+                }
+            } catch (error) {
+                showResult('error', `Network error: ${error.message}`);
+            } finally {
+                setLoadingState(false);
+            }
+        }
+
+        // Set loading state
+        function setLoadingState(loading) {
+            submitBtn.disabled = loading;
+            
+            if (loading) {
+                submitBtn.classList.add('loading');
+                submitBtn.innerHTML = '<span class="spinner"></span>Analyzing...';
+                resultDiv.innerHTML = `
+                    <div class="result loading">
+                        <div class="spinner"></div>
+                        Analyzing sentiment... Please wait.
+                    </div>
+                `;
+            } else {
+                submitBtn.classList.remove('loading');
+                submitBtn.innerHTML = '🔍 Analyze Sentiment';
+            }
+        }
+
+        // Show analysis result
+        function showResult(type, sentiment, confidence, text) {
+            let content;
+            
+            if (type === 'error') {
+                content = `<div class="result error">${sentiment}</div>`;
+            } else {
+                const confidencePercent = (confidence * 100).toFixed(1);
+                const emoji = sentiment === 'POSITIVE' ? '😊' : '😞';
+                const moodText = sentiment === 'POSITIVE' ? 'Positive' : 'Negative';
+                
+                content = `
+                    <div class="result ${type}">
+                        ${emoji} Sentiment: ${moodText}
+                        <div class="confidence">
+                            Confidence: ${confidencePercent}%
+                            <div class="confidence-bar">
+                                <div class="confidence-fill" style="width: ${confidencePercent}%"></div>
+                            </div>
+                        </div>
+                    </div>
+                `;
+            }
+            
+            resultDiv.innerHTML = content;
+        }
+
+        // Update statistics
+        function updateStats(confidence) {
+            analysisCount++;
+            confidenceSum += confidence;
+            
+            totalAnalysesEl.textContent = analysisCount;
+            avgConfidenceEl.textContent = Math.round((confidenceSum / analysisCount) * 100) + '%';
+            
+            saveStats();
+        }
+
+        // Save analysis to history
+        function saveToHistory(text, sentiment, confidence) {
+            const analysis = {
+                text: text.substring(0, 100) + (text.length > 100 ? '...' : ''),
+                sentiment: sentiment,
+                confidence: confidence,
+                timestamp: new Date().toLocaleString()
+            };
+            
+            analysisHistory.unshift(analysis);
+            
+            // Keep only last 10 analyses
+            if (analysisHistory.length > 10) {
+                analysisHistory = analysisHistory.slice(0, 10);
+            }
+        }
+
+        // Load stats from session
+        function loadStats() {
+            // Note: Using session variables instead of localStorage for Claude.ai compatibility
+            if (window.sessionStats) {
+                analysisCount = window.sessionStats.count || 0;
+                confidenceSum = window.sessionStats.sum || 0;
+                totalAnalysesEl.textContent = analysisCount;
+                if (analysisCount > 0) {
+                    avgConfidenceEl.textContent = Math.round((confidenceSum / analysisCount) * 100) + '%';
+                }
+            }
+        }
+
+        // Save stats to session
+        function saveStats() {
+            window.sessionStats = {
+                count: analysisCount,
+                sum: confidenceSum
+            };
+        }
+
+        // Keyboard shortcuts
+        document.addEventListener('keydown', function(e) {
+            // Ctrl/Cmd + Enter to analyze
+            if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+                e.preventDefault();
+                if (!submitBtn.disabled) {
+                    analyzeSentiment(e);
+                }
+            }
+            
+            // Escape to clear
+            if (e.key === 'Escape') {
+                clearText();
+            }
+        });
+
+        // Add some visual feedback for interactions
+        document.querySelectorAll('.example-item').forEach(item => {
+            item.addEventListener('mouseenter', function() {
+                this.style.background = 'linear-gradient(135deg, #f7fafc, #edf2f7)';
+            });
+            
+            item.addEventListener('mouseleave', function() {
+                this.style.background = 'white';
+            });
+        });
+
+        // Initialize tooltips/help text
+        textArea.addEventListener('focus', function() {
+            if (this.value === '') {
+                this.placeholder = 'Start typing your text here...\n\n💡 Tip: Use Ctrl+Enter to analyze quickly!';
+            }
+        });
+
+        textArea.addEventListener('blur', function() {
+            this.placeholder = "Type or paste your text here... \n\nExamples:\n• 'I absolutely love this new restaurant!'\n• 'This movie was disappointing.'\n• 'The weather today is quite pleasant.'\n• 'I'm feeling confused about this decision.'";
+        });
+    </script>
+</body>
+</html>
